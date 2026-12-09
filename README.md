@@ -19,3 +19,27 @@ is the one exception, built directly on top of `divi`.
   exploring a codebase: log the current position/selection plus a
   comment (`context-add <comment>`), then pull up everything logged so
   far to copy-paste out (`context-show`).
+
+## Install
+
+Each plugin is just a `.kak` file under its own `rc/` directory, so
+dropping the whole repo (or any one plugin's directory) anywhere under
+your `autoload/` works with no further wiring.
+
+With [kak-bundle](https://codeberg.org/jdugan6240/kak-bundle), the
+default loader already walks the whole repo for `*.kak` files
+recursively, so a single line picks up every plugin here:
+
+```kak
+bundle kak-agentools https://github.com/eko234/kak-agentools
+```
+
+If you only want some of them, use `bundle-customload` instead and
+source just the ones you want, e.g.:
+
+```kak
+bundle-customload kak-agentools https://github.com/eko234/kak-agentools %{
+    source "%opt{bundle_path}/kak-agentools/divi/rc/divi.kak"
+    source "%opt{bundle_path}/kak-agentools/revi/rc/revi.kak"
+}
+```
