@@ -97,7 +97,7 @@ define-command -hidden revi-open-line %{
                         }
                     }')
                 if [ -n "$first_line" ]; then
-                    printf "try %%{ edit -existing -- '%s'; execute-keys '%sgg'; diff-view }\n" "$escaped" "$first_line"
+                    printf "try %%{ edit -existing -- '%s'; select %s.1,%s.1; diff-view }\n" "$escaped" "$first_line" "$first_line"
                 else
                     printf "try %%{ edit -existing -- '%s'; diff-view }\n" "$escaped"
                 fi
