@@ -19,6 +19,13 @@ declare-option -docstring "path to the revi list file (default: ~/.cache/kak-rev
     str revi_list_file ""
 declare-option -hidden str revi_toplevel
 
+declare-option -docstring "face for the changed-files status prefix in the revi list" \
+    str revi_face_changed "yellow"
+declare-option -docstring "face for the untracked-files status prefix in the revi list" \
+    str revi_face_untracked "cyan"
+declare-option -docstring "face for the deleted-files status prefix in the revi list" \
+    str revi_face_deleted "red"
+
 define-command revi -docstring "revi: review changed/untracked/deleted files against git HEAD" %{
     evaluate-commands %sh{
         list=${kak_opt_revi_list_file:-$HOME/.cache/kak-revi-list}
@@ -109,9 +116,21 @@ define-command -hidden revi-open-line %{
 
 hook -group revi-highlight global WinSetOption filetype=revi %{
     hook buffer -group revi-hooks NormalKey <ret> revi-open-line
-    map buffer normal <mouse:left> '<mouse:left>:revi-open-line<ret>' -docstring 'Open file and show diff'
+
+    add-highlighter window/revi group
+    add-highlighter window/revi/ regex '^#[^\n]*' 0:comment
+    add-highlighter window/revi/ regex '^\?\?' %exp{0:%opt{revi_face_untracked}}
+    add-highlighter window/revi/ regex '^(?:[^\n]D|D[^\n])' %exp{0:%opt{revi_face_deleted}}
+    add-highlighter window/revi/ regex '^(?!\?\?)(?![^\n]D)(?!D[^\n])(?!#)[^\n][^\n]' %exp{0:%opt{revi_face_changed}}
+
+    # Mouse support isn't guaranteed everywhere (e.g. some headless/test
+    # UIs reject <mouse:left> outright) -- keep that failure from
+    # swallowing everything declared after it in this hook.
+    try %{ map buffer normal <mouse:left> '<mouse:left>:revi-open-line<ret>' -docstring 'Open file and show diff' }
+
     hook -once -always window WinSetOption filetype=.* %{
         remove-hooks buffer revi-hooks
-        unmap buffer normal <mouse:left> '<mouse:left>:revi-open-line<ret>'
+        try %{ unmap buffer normal <mouse:left> '<mouse:left>:revi-open-line<ret>' }
+        remove-highlighter window/revi
     }
 }
