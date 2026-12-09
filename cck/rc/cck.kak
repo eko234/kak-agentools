@@ -12,7 +12,14 @@ declare-option bool cckstarted false
 define-command opencck -hidden -override %{
   eval -try-client tools %{
     edit -fifo %opt{cckchatoutfifo} chatcck
-    set buffer filetype markdown
+    # Deliberately not filetype=markdown: that's commonly hooked (e.g. to
+    # enable LSP/semantic tokens) for real markdown files, and this
+    # buffer updates very rapidly while streaming -- re-triggering that
+    # kind of analysis on every delta chugs memory for no benefit on a
+    # chat transcript. Get markdown's highlighting without its filetype.
+    set buffer filetype cck-chat
+    require-module markdown
+    try %{ add-highlighter window/cck-chat-markdown ref markdown }
   }
 }
 
