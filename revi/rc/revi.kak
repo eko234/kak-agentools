@@ -48,26 +48,40 @@ define-command revi -params 0..1 -docstring "revi [<ref>]: review changed/untrac
             exit
         fi
 
-        status=$(git -C "$toplevel" status --porcelain)
+        # Stream git's output straight to temp files instead of capturing it
+        # into shell variables: `var=$(...)` holds the whole thing in memory,
+        # and every subsequent `printf '%s' "$var" | grep` re-forks and
+        # re-copies that same string via argv. On a repo with a large or
+        # messy working tree that compounds fast. Grepping from files keeps
+        # this at git's own (much saner) memory footprint.
+        status_file=$(mktemp)
+        diff_file=""
+        trap 'rm -f "$status_file" "$diff_file"' EXIT
 
-        if [ "$ref" = "HEAD" ]; then
-            changed=$(printf '%s\n' "$status" | grep -v '^??' | grep -E -v '^.D|^D.')
-            deleted=$(printf '%s\n' "$status" | grep -E '^.D|^D.')
-        else
-            diffout=$(git -C "$toplevel" diff --no-color --no-ext-diff --no-renames --name-status "$ref" --)
-            changed=$(printf '%s\n' "$diffout" | awk -F'\t' 'NF==2 && $1!="D"{print " M " $2}')
-            deleted=$(printf '%s\n' "$diffout" | awk -F'\t' 'NF==2 && $1=="D"{print " D " $2}')
+        git -C "$toplevel" status --porcelain > "$status_file"
+
+        if [ "$ref" != "HEAD" ]; then
+            diff_file=$(mktemp)
+            git -C "$toplevel" diff --no-color --no-ext-diff --no-renames --name-status "$ref" -- > "$diff_file"
         fi
 
         {
             echo "# Changed  (vs $ref)  (<ret>/click: open + jump to first hunk + divi)"
-            printf '%s\n' "$changed"
+            if [ "$ref" = "HEAD" ]; then
+                grep -v '^??' "$status_file" | grep -E -v '^.D|^D.'
+            else
+                awk -F'\t' 'NF==2 && $1!="D"{print " M " $2}' "$diff_file"
+            fi
             echo
             echo "# Untracked  (<ret>/click: open, no diff)"
-            printf '%s\n' "$status" | grep '^??'
+            grep '^??' "$status_file"
             echo
             echo "# Deleted  (vs $ref)  (nothing to open)"
-            printf '%s\n' "$deleted"
+            if [ "$ref" = "HEAD" ]; then
+                grep -E '^.D|^D.' "$status_file"
+            else
+                awk -F'\t' 'NF==2 && $1=="D"{print " D " $2}' "$diff_file"
+            fi
         } > "$list"
 
         escaped=$(printf '%s' "$list" | sed "s/'/''/g")
