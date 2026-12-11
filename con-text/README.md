@@ -8,7 +8,7 @@ PR description, or a prompt for an agent.
 
 ## Commands
 
-- `context-start` — clear the log and start fresh.
+- `context-flush` — clear the log and start fresh.
 - `context-add <comment>` — log the current position (or selection's
   line range, if the selection spans more than one line) with the given
   comment.
@@ -17,7 +17,7 @@ PR description, or a prompt for an agent.
 ## Example
 
 ```
-:context-start
+:context-flush
 <navigate to a line> :context-add this signature grew a lot, check callers
 <select a few lines> :context-add this whole block duplicates loader.py
 :context-show

@@ -8,6 +8,10 @@
 #   diff-view [<ref>]         - show/refresh the inline diff against <ref>
 #                                (default HEAD) for the current buffer
 #   diff-view-close            - hide it
+#   diff-view-next-hunk        - jump to the next diff block (per diff-view's
+#                                own hunks, not kakoune's built-in :git, which
+#                                always diffs against HEAD/index)
+#   diff-view-prev-hunk        - jump to the previous diff block
 #   diff-view-file <path> [<ref>]
 #                              - open <path> and immediately diff-view it;
 #                                meant for an agent/tool to call directly
@@ -26,6 +30,7 @@
 
 declare-option -hidden range-specs diffview_added_ranges
 declare-option -hidden range-specs diffview_removed_ranges
+declare-option -hidden str diffview_hunks
 
 declare-option -docstring "face for added lines in diff-view" \
     str diffview_face_added "white,rgb:2f6f6f"
@@ -43,6 +48,57 @@ define-command diff-view -params 0..1 -docstring "diff-view [<ref>]: show inline
 define-command diff-view-close -docstring "Hide the inline diff view" %{
     try %{ remove-highlighter window/diffview-added }
     try %{ remove-highlighter window/diffview-removed }
+    set-option buffer diffview_hunks ""
+}
+
+define-command diff-view-next-hunk -docstring "diff-view-next-hunk: jump to the next diff block computed by diff-view, wrapping around the buffer" %{
+    diff-view-goto-hunk next
+}
+
+define-command diff-view-prev-hunk -docstring "diff-view-prev-hunk: jump to the previous diff block computed by diff-view, wrapping around the buffer" %{
+    diff-view-goto-hunk prev
+}
+
+define-command -hidden -params 1 diff-view-goto-hunk %{
+    evaluate-commands %sh{
+        direction=$1
+        hunks="$kak_opt_diffview_hunks"
+        if [ -z "$hunks" ]; then
+            printf 'fail %%{diff-view: no diff hunks, run diff-view first}\n'
+            exit
+        fi
+
+        cur=$kak_cursor_line
+        prev_hunk=""
+        next_hunk=""
+        for hunk in $hunks; do
+            if   [ "$hunk" -lt "$cur" ]; then
+                prev_hunk=$hunk
+            elif [ "$hunk" -gt "$cur" ]; then
+                next_hunk=$hunk
+                break
+            fi
+        done
+
+        wrapped=false
+        if [ "$direction" = next ]; then
+            if [ -z "$next_hunk" ]; then
+                next_hunk=${hunks%% *}
+                wrapped=true
+            fi
+            printf 'select %s.1,%s.1\n' "$next_hunk" "$next_hunk"
+        else
+            if [ -z "$prev_hunk" ]; then
+                prev_hunk=${hunks##* }
+                wrapped=true
+            fi
+            printf 'select %s.1,%s.1\n' "$prev_hunk" "$prev_hunk"
+        fi
+
+        if [ "$wrapped" = true ]; then
+            printf 'echo -markup %%{{Information}diff-view: hunk search wrapped around buffer}\n'
+        fi
+    }
 }
 
 define-command diff-view-file -params 1..2 -docstring "diff-view-file <path> [<ref>]: open <path> and show its inline diff against <ref> (default HEAD)" %{
@@ -71,7 +127,7 @@ define-command -hidden -params 0..1 diff-view-refresh %{
         git -C "$toplevel" diff --no-color --no-ext-diff -U0 "$ref" -- "$relpath" | perl -e '
             use strict; use warnings;
             my $ts = $ENV{kak_timestamp};
-            my (@added, @removed);
+            my (@added, @removed, @hunks);
 
             # User-configurable faces (see diffview_face_* options).
             my $ADD_FACE = $ENV{kak_opt_diffview_face_added};
@@ -87,6 +143,11 @@ define-command -hidden -params 0..1 diff-view-refresh %{
                 my $from_count = defined($1) ? $1 : 1;
                 my $to_line    = $2;
                 my $to_count   = defined($3) ? $3 : 1;
+
+                # One anchor per hunk, at the same line the removed-ranges
+                # ghost text and the first added/modified line sit on, so
+                # jumping lands exactly where the highlighting starts.
+                push @hunks, $to_line;
 
                 my @rm_lines;
                 for (1..$from_count) {
@@ -121,6 +182,8 @@ define-command -hidden -params 0..1 diff-view-refresh %{
                 . join(" ", $ts, map { kq($_) } @added) . "\n";
             print "set-option buffer diffview_removed_ranges "
                 . join(" ", $ts, map { kq($_) } @removed) . "\n";
+            print "set-option buffer diffview_hunks "
+                . join(" ", sort { $a <=> $b } @hunks) . "\n";
         '
     }
 }

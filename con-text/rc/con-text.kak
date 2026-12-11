@@ -3,7 +3,7 @@
 # context-add logs the current cursor position (or selection's line
 # range) together with a comment you give it, as a plain
 # "file:line: comment" entry in a log file. context-show opens that log
-# so far as a buffer, to copy-paste out. context-start clears it and
+# so far as a buffer, to copy-paste out. context-flush clears it and
 # starts fresh.
 #
 # Virtual/ghost text (e.g. divi's deleted-line ghost text) has no real
@@ -12,14 +12,14 @@
 # ghost content itself — there's no general way around that.
 #
 # Commands:
-#   context-start          - clear the context log and start fresh
+#   context-flush          - clear the context log and start fresh
 #   context-add <comment>  - log the current position/selection with a comment
 #   context-show           - open the context log as a buffer
 
 declare-option -docstring "path to the context log file (default: ~/.cache/kak-context-log)" \
     str context_log_file ""
 
-define-command context-start -docstring "context-start: clear the context log and start fresh" %{
+define-command context-flush -docstring "context-flush: clear the context log and start fresh" %{
     nop %sh{
         file=${kak_opt_context_log_file:-$HOME/.cache/kak-context-log}
         mkdir -p "$(dirname "$file")"

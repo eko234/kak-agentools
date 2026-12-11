@@ -12,6 +12,16 @@ actually inserted into the real buffer content.
   buffer against `<ref>` (default `HEAD`). Diffs the file as saved on
   disk, not unsaved edits.
 - `diff-view-close` — remove the diff highlighting.
+- `diff-view-next-hunk` / `diff-view-prev-hunk` — jump the cursor to the
+  next/previous diff block, wrapping around the buffer. Unlike
+  kakoune's built-in `git next-hunk`/`git prev-hunk` (which always diffs
+  against HEAD/the index), these follow whatever blocks `diff-view`
+  itself last highlighted — so they still make sense when you've run
+  `diff-view` against an arbitrary ref. Bind them yourself, e.g.:
+  ```
+  map global normal <a-n> ':diff-view-next-hunk<ret>' -docstring 'next diff hunk'
+  map global normal <a-p> ':diff-view-prev-hunk<ret>' -docstring 'prev diff hunk'
+  ```
 - `diff-view-file <path> [<ref>]` — open `<path>` and immediately show
   its diff, in one call. Meant for an agent or external tool to invoke
   directly, e.g.:
