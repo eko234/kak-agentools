@@ -1,23 +1,27 @@
 # revi: a git-status-driven review list, integrated with divi.
 #
-# Lists changed, untracked, and deleted files (git status --porcelain)
-# for the current buffer's git repo, in a list buffer. Press <ret> or
+# Lists changed, untracked, and deleted files for the current buffer's
+# git repo, in a list buffer. Defaults to comparing against HEAD (plain
+# `git status --porcelain`), but takes an optional ref so it can double
+# as a code-review tool against a branch an agent committed to, e.g.
+# `:revi main` to see everything that differs from main. Press <ret> or
 # click a line to act on it:
 #   - a changed file opens (-existing), jumps to the first diff hunk,
-#     and enables divi (diff-view) there
-#   - an untracked file just opens (-existing) -- there's no HEAD
+#     and enables divi (diff-view) there, against the same ref
+#   - an untracked file just opens (-existing) -- there's no ref
 #     version to diff against
 #   - a deleted file does nothing but report that it was deleted --
 #     there's no file left to open
 #
 # Commands:
-#   revi - build/refresh the review list and open it
+#   revi [<ref>] - build/refresh the review list (default HEAD) and open it
 
 require-module jump
 
 declare-option -docstring "path to the revi list file (default: ~/.cache/kak-revi-list)" \
     str revi_list_file ""
 declare-option -hidden str revi_toplevel
+declare-option -hidden str revi_ref
 
 declare-option -docstring "face for the changed-files status prefix in the revi list" \
     str revi_face_changed "yellow"
@@ -26,8 +30,9 @@ declare-option -docstring "face for the untracked-files status prefix in the rev
 declare-option -docstring "face for the deleted-files status prefix in the revi list" \
     str revi_face_deleted "red"
 
-define-command revi -docstring "revi: review changed/untracked/deleted files against git HEAD" %{
+define-command revi -params 0..1 -docstring "revi [<ref>]: review changed/untracked/deleted files against <ref> (default HEAD)" %{
     evaluate-commands %sh{
+        ref=${1:-HEAD}
         list=${kak_opt_revi_list_file:-$HOME/.cache/kak-revi-list}
         mkdir -p "$(dirname "$list")"
 
@@ -38,23 +43,37 @@ define-command revi -docstring "revi: review changed/untracked/deleted files aga
             printf 'fail %%{revi: not inside a git repository}\n'
             exit
         fi
+        if ! git -C "$toplevel" rev-parse --verify --quiet "${ref}^{commit}" >/dev/null; then
+            printf 'fail %%{revi: no such ref: %s}\n' "$ref"
+            exit
+        fi
 
         status=$(git -C "$toplevel" status --porcelain)
 
+        if [ "$ref" = "HEAD" ]; then
+            changed=$(printf '%s\n' "$status" | grep -v '^??' | grep -E -v '^.D|^D.')
+            deleted=$(printf '%s\n' "$status" | grep -E '^.D|^D.')
+        else
+            diffout=$(git -C "$toplevel" diff --no-color --no-ext-diff --no-renames --name-status "$ref" --)
+            changed=$(printf '%s\n' "$diffout" | awk -F'\t' 'NF==2 && $1!="D"{print " M " $2}')
+            deleted=$(printf '%s\n' "$diffout" | awk -F'\t' 'NF==2 && $1=="D"{print " D " $2}')
+        fi
+
         {
-            echo "# Changed  (<ret>/click: open + jump to first hunk + divi)"
-            printf '%s\n' "$status" | grep -v '^??' | grep -E -v '^.D|^D.'
+            echo "# Changed  (vs $ref)  (<ret>/click: open + jump to first hunk + divi)"
+            printf '%s\n' "$changed"
             echo
             echo "# Untracked  (<ret>/click: open, no diff)"
             printf '%s\n' "$status" | grep '^??'
             echo
-            echo "# Deleted  (nothing to open)"
-            printf '%s\n' "$status" | grep -E '^.D|^D.'
+            echo "# Deleted  (vs $ref)  (nothing to open)"
+            printf '%s\n' "$deleted"
         } > "$list"
 
         escaped=$(printf '%s' "$list" | sed "s/'/''/g")
         escaped_top=$(printf '%s' "$toplevel" | sed "s/'/''/g")
-        printf "edit! -- '%s'\nset-option buffer filetype revi\nset-option buffer revi_toplevel '%s'\n" "$escaped" "$escaped_top"
+        escaped_ref=$(printf '%s' "$ref" | sed "s/'/''/g")
+        printf "edit! -- '%s'\nset-option buffer filetype revi\nset-option buffer revi_toplevel '%s'\nset-option buffer revi_ref '%s'\n" "$escaped" "$escaped_top" "$escaped_ref"
     }
 }
 
@@ -86,13 +105,15 @@ define-command -hidden revi-open-line %{
             esac
 
             toplevel=$kak_opt_revi_toplevel
+            ref=${kak_opt_revi_ref:-HEAD}
             abs="$toplevel/$path"
             escaped=$(printf '%s' "$abs" | sed "s/'/''/g")
+            escaped_ref=$(printf '%s' "$ref" | sed "s/'/''/g")
 
             if [ "$status" = "??" ]; then
                 printf "try %%{ edit -existing -- '%s' }\n" "$escaped"
             else
-                first_line=$(git -C "$toplevel" diff --no-color --no-ext-diff -U0 HEAD -- "$path" 2>/dev/null | awk '
+                first_line=$(git -C "$toplevel" diff --no-color --no-ext-diff -U0 "$ref" -- "$path" 2>/dev/null | awk '
                     /^@@/{
                         for (i = 1; i <= NF; i++) {
                             if ($i ~ /^\+[0-9]/) {
@@ -104,9 +125,9 @@ define-command -hidden revi-open-line %{
                         }
                     }')
                 if [ -n "$first_line" ]; then
-                    printf "try %%{ edit -existing -- '%s'; select %s.1,%s.1; diff-view }\n" "$escaped" "$first_line" "$first_line"
+                    printf "try %%{ edit -existing -- '%s'; select %s.1,%s.1; diff-view '%s' }\n" "$escaped" "$first_line" "$first_line" "$escaped_ref"
                 else
-                    printf "try %%{ edit -existing -- '%s'; diff-view }\n" "$escaped"
+                    printf "try %%{ edit -existing -- '%s'; diff-view '%s' }\n" "$escaped" "$escaped_ref"
                 fi
             fi
         }
