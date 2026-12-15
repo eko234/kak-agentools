@@ -31,6 +31,10 @@
 declare-option -hidden range-specs diffview_added_ranges
 declare-option -hidden range-specs diffview_removed_ranges
 declare-option -hidden str diffview_hunks
+declare-option -hidden str diffview_ref
+
+declare-option -docstring "columns subtracted from the window width when wrapping removed/ghost lines (room for the gutter, e.g. number-lines)" \
+    int diffview_wrap_margin 4
 
 declare-option -docstring "face for added lines in diff-view" \
     str diffview_face_added "white,rgb:2f6f6f"
@@ -41,13 +45,18 @@ declare-option -docstring "face for removed/ghost lines in diff-view" \
 
 define-command diff-view -params 0..1 -docstring "diff-view [<ref>]: show inline diff for the current buffer against <ref> (default HEAD)" %{
     diff-view-refresh %arg{1}
+    set-option window diffview_ref %arg{1}
     try %{ add-highlighter window/diffview-added ranges diffview_added_ranges }
     try %{ add-highlighter window/diffview-removed replace-ranges diffview_removed_ranges }
+    # Ghost lines are pre-wrapped to the window width, so re-wrap on resize.
+    remove-hooks window diffview
+    hook -group diffview window WinResize .* %{ diff-view-refresh %opt{diffview_ref} }
 }
 
 define-command diff-view-close -docstring "Hide the inline diff view" %{
     try %{ remove-highlighter window/diffview-added }
     try %{ remove-highlighter window/diffview-removed }
+    remove-hooks window diffview
     set-option buffer diffview_hunks ""
 }
 
@@ -125,7 +134,8 @@ define-command -hidden -params 0..1 diff-view-refresh %{
             exit
         fi
         git -C "$toplevel" diff --no-color --no-ext-diff -U0 "$ref" -- "$relpath" | perl -e '
-            use strict; use warnings;
+            use strict; use warnings; use utf8;
+            binmode(STDIN, ":utf8"); binmode(STDOUT, ":utf8");
             my $ts = $ENV{kak_timestamp};
             my (@added, @removed, @hunks);
 
@@ -135,6 +145,36 @@ define-command -hidden -params 0..1 diff-view-refresh %{
             my $DEL_FACE = $ENV{kak_opt_diffview_face_removed};
 
             sub esc { my $s = shift; $s =~ s/\\/\\\\/g; $s =~ s/\x7b/\\\x7b/g; $s =~ s/\|/\\|/g; return $s; }
+            # replace-ranges text is not wrapped by the wrap highlighter,
+            # so wrap removed lines ourselves. Tabs and wide chars count
+            # as one column.
+            my $WIDTH = ($ENV{kak_window_width} || 80) - ($ENV{kak_opt_diffview_wrap_margin} || 0);
+            sub wrap_line {
+                my $s = shift;
+                return ($s) if $WIDTH < 10;
+                my ($indent) = $s =~ /^(\s*)/;
+                my $prefix = "↪ " . $indent;
+                $prefix = "↪ " if length($prefix) > $WIDTH / 2;
+                my @out;
+                my $lead = length($indent);
+                while (length($s) > $WIDTH) {
+                    # Break at the last space past the indent/marker, else hard break.
+                    my $cut = rindex(substr($s, 0, $WIDTH + 1), " ");
+                    if ($cut > $lead) {
+                        push @out, substr($s, 0, $cut);
+                        $s = substr($s, $cut + 1);
+                    } else {
+                        push @out, substr($s, 0, $WIDTH);
+                        $s = substr($s, $WIDTH);
+                    }
+                    $s = $prefix . $s;
+                    $lead = length($prefix);
+                }
+                push @out, $s;
+                return @out;
+            }
+            sub bytelen { my $s = shift; utf8::encode($s); return length($s); }
+
             sub kq  { my $s = shift; $s =~ s/'"'"'/'"'"''"'"'/g; return "'"'"'" . $s . "'"'"'"; }
 
             while (<STDIN>) {
@@ -165,12 +205,13 @@ define-command -hidden -params 0..1 diff-view-refresh %{
                     # string is parsed independently, so the face tag
                     # must be repeated on every line, not just the first.
                     push @removed, "$to_line.1+0|"
-                        . join("", map { "{$DEL_FACE}" . esc($_) . "\n" } @rm_lines);
+                        . join("", map { "{$DEL_FACE}" . esc($_) . "\n" }
+                                   map { wrap_line($_) } @rm_lines);
                 }
 
                 my $paired = $from_count < $to_count ? $from_count : $to_count;
                 for my $i (0..$#add_lines) {
-                    my $len = length($add_lines[$i]);
+                    my $len = bytelen($add_lines[$i]);
                     next unless $len > 0;
                     my $line = $to_line + $i;
                     my $face = $i < $paired ? $MOD_FACE : $ADD_FACE;
