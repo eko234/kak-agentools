@@ -183,7 +183,7 @@ define-command -hidden -params 0..1 diff-view-refresh %{
             print "set-option buffer diffview_removed_ranges "
                 . join(" ", $ts, map { kq($_) } @removed) . "\n";
             print "set-option buffer diffview_hunks "
-                . join(" ", sort { $a <=> $b } @hunks) . "\n";
+                . kq(join(" ", sort { $a <=> $b } @hunks)) . "\n";
         '
     }
 }
